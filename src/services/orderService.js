@@ -31,25 +31,39 @@ export const orderService = {
     return data
   },
 
-  /**
-   * Orders must only be created via a protected Supabase Edge Function
-   * (`create-order`) which validates stock, recalculates totals, checks
-   * delivery zones, and initiates Razorpay / COD records server-side.
-   */
-  async createOrder(payload) {
+  async createRazorpayOrder(payload) {
     if (!isSupabaseConfigured || !supabase) {
       throw new Error('Supabase is not configured.')
     }
 
-    const { data, error } = await supabase.functions.invoke('create-order', {
+    const { data, error } = await supabase.functions.invoke('create-razorpay-order', {
       body: payload,
     })
 
     if (error) {
-      throw new Error(
-        error.message ||
-          'Protected backend function (create-order) is not available yet.'
-      )
+      throw new Error(error.message || 'Unable to create order.')
+    }
+    if (data?.error) {
+      throw new Error(data.error)
+    }
+
+    return data
+  },
+
+  async verifyRazorpayPayment(payload) {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase is not configured.')
+    }
+
+    const { data, error } = await supabase.functions.invoke('verify-razorpay-payment', {
+      body: payload,
+    })
+
+    if (error) {
+      throw new Error(error.message || 'Payment signature verification failed.')
+    }
+    if (data?.error) {
+      throw new Error(data.error)
     }
 
     return data

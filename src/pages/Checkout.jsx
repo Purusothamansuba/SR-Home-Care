@@ -1,19 +1,29 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { AlertCircle, CheckCircle2, Lock, ShoppingBag } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Lock,
+  ShoppingBag,
+  RefreshCw,
+  Loader2,
+} from 'lucide-react'
 import { useAuth } from '../hooks/useAuth'
 import { useCartStore } from '../store/cartStore'
 import { useTranslation } from '../hooks/useTranslation'
 import { authService } from '../services/authService'
 import { deliveryService } from '../services/deliveryService'
 import { orderService } from '../services/orderService'
+import { loadRazorpayCheckout } from '../utils/razorpay'
 import { EmptyState } from '../components/common/EmptyState'
 import { formatCurrency } from '../utils/format'
 
 export default function Checkout() {
   const { user, profile, isAuthenticated } = useAuth()
   const { t, localize } = useTranslation()
+  const navigate = useNavigate()
   const items = useCartStore((state) => state.items)
+  const clearCart = useCartStore((state) => state.clearCart)
 
   const subtotal = items.reduce(
     (sum, i) => sum + (Number(i.price) || 0) * (i.quantity || 0),
@@ -36,16 +46,19 @@ export default function Checkout() {
   const [deliveryResult, setDeliveryResult] = useState(null)
   const [checkingDelivery, setCheckingDelivery] = useState(false)
   const [paymentMethod, setPaymentMethod] = useState('upi')
-  const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState('')
-  const [backendNotice, setBackendNotice] = useState(false)
+
+  // Checkout payment lifecycle state: idle | creating | modal_open | verifying | success | failed | cancelled
+  const [paymentState, setPaymentState] = useState('idle')
+  const [paymentMessage, setPaymentMessage] = useState('')
+  const [completedOrderNumber, setCompletedOrderNumber] = useState('')
 
   useEffect(() => {
     if (!user) return
     setForm((prev) => ({
       ...prev,
-      full_name: prev.full_name || profile?.full_name || user.user_metadata?.full_name || '',
-      phone: prev.phone || profile?.phone || profile?.mobile || '',
+      full_name:
+        prev.full_name || profile?.full_name || user.user_metadata?.full_name || '',
+      phone: prev.phone || profile?.phone || '',
     }))
     authService
       .getAddresses(user.id)
@@ -68,6 +81,38 @@ export default function Checkout() {
       })
       .catch(() => {})
   }, [user, profile])
+
+  if (paymentState === 'success' && completedOrderNumber) {
+    return (
+      <div className="container-app py-12">
+        <div className="card-surface mx-auto max-w-lg p-8 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+            <CheckCircle2 className="h-8 w-8" />
+          </div>
+          <h1 className="text-2xl font-extrabold text-charcoal">
+            Order Confirmed
+          </h1>
+          <p className="mt-2 text-sm text-muted-brown">
+            {paymentMessage || 'Your order has been placed successfully.'}
+          </p>
+          <p className="mt-3 text-sm font-bold text-charcoal">
+            Order #{completedOrderNumber}
+          </p>
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+            <Link
+              to={`/orders/${completedOrderNumber}`}
+              className="btn-primary"
+            >
+              {t.account.viewDetails}
+            </Link>
+            <Link to="/shop" className="btn-secondary">
+              {t.cart.continueShopping}
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   if (items.length === 0) {
     return (
@@ -116,13 +161,16 @@ export default function Checkout() {
       state: 'Tamil Nadu',
     })
     setDeliveryResult(null)
+    setPaymentState('idle')
+    setPaymentMessage('')
   }
 
   const handleCheckDelivery = async (e) => {
     e.preventDefault()
     try {
       setCheckingDelivery(true)
-      setSubmitError('')
+      setPaymentMessage('')
+      setPaymentState('idle')
       const res = await deliveryService.verifyDelivery({
         district: form.district,
         pincode: form.pincode,
@@ -134,7 +182,8 @@ export default function Checkout() {
         setPaymentMethod('upi')
       }
     } catch (err) {
-      setSubmitError(err.message || 'Unable to verify delivery zone.')
+      setPaymentState('failed')
+      setPaymentMessage(err.message || 'Unable to verify delivery zone.')
     } finally {
       setCheckingDelivery(false)
     }
@@ -143,10 +192,10 @@ export default function Checkout() {
   const handlePlaceOrder = async () => {
     if (!deliveryResult?.serviceable) return
     try {
-      setSubmitting(true)
-      setSubmitError('')
-      setBackendNotice(false)
-      await orderService.createOrder({
+      setPaymentState('creating')
+      setPaymentMessage('')
+
+      const orderResponse = await orderService.createRazorpayOrder({
         address: form,
         paymentMethod,
         items: items.map((i) => ({
@@ -154,13 +203,89 @@ export default function Checkout() {
           quantity: i.quantity,
         })),
       })
+
+      if (orderResponse.mode === 'cod') {
+        clearCart()
+        setCompletedOrderNumber(orderResponse.orderNumber)
+        setPaymentState('success')
+        setPaymentMessage(
+          'Cash on Delivery order confirmed. Payment will be collected upon delivery.'
+        )
+        return
+      }
+
+      // Razorpay Standard Checkout (Test Mode)
+      const Razorpay = await loadRazorpayCheckout()
+      setPaymentState('modal_open')
+
+      const options = {
+        key: orderResponse.razorpayKeyId,
+        amount: orderResponse.amount,
+        currency: orderResponse.currency || 'INR',
+        name: 'SR HOMECARE PRODUCTS',
+        description: `Order ${orderResponse.orderNumber}`,
+        order_id: orderResponse.razorpayOrderId,
+        prefill: {
+          name: form.full_name,
+          email: user?.email || '',
+          contact: form.phone,
+        },
+        theme: {
+          color: '#F47B35',
+        },
+        modal: {
+          ondismiss: () => {
+            setPaymentState((prev) =>
+              prev === 'verifying' || prev === 'success' ? prev : 'cancelled'
+            )
+            setPaymentMessage(
+              'Payment window was closed before completing payment. You can retry whenever ready.'
+            )
+          },
+        },
+        handler: async (rzpResponse) => {
+          try {
+            setPaymentState('verifying')
+            setPaymentMessage('Verifying payment signature with server...')
+            const verified = await orderService.verifyRazorpayPayment({
+              orderId: orderResponse.orderId,
+              razorpay_order_id: rzpResponse.razorpay_order_id,
+              razorpay_payment_id: rzpResponse.razorpay_payment_id,
+              razorpay_signature: rzpResponse.razorpay_signature,
+            })
+            clearCart()
+            setCompletedOrderNumber(
+              verified.orderNumber || orderResponse.orderNumber
+            )
+            setPaymentState('success')
+            setPaymentMessage('Payment verified and order confirmed.')
+          } catch (verifyErr) {
+            setPaymentState('failed')
+            setPaymentMessage(
+              verifyErr.message || 'Payment verification failed. Please contact support or retry.'
+            )
+          }
+        },
+      }
+
+      const rzp = new Razorpay(options)
+      rzp.on('payment.failed', (resp) => {
+        setPaymentState('failed')
+        setPaymentMessage(
+          resp?.error?.description || 'Payment failed. Please retry.'
+        )
+      })
+      rzp.open()
     } catch (err) {
-      setBackendNotice(true)
-      setSubmitError(err.message)
-    } finally {
-      setSubmitting(false)
+      setPaymentState('failed')
+      setPaymentMessage(err.message || 'Unable to initiate order.')
     }
   }
+
+  const isBusy =
+    paymentState === 'creating' ||
+    paymentState === 'modal_open' ||
+    paymentState === 'verifying'
 
   const canPlaceOrder =
     deliveryResult?.serviceable &&
@@ -380,7 +505,7 @@ export default function Checkout() {
                             className="text-orange focus:ring-orange"
                           />
                           <span className="text-sm font-semibold text-charcoal">
-                            {t.checkout.upi}
+                            {t.checkout.upi} (Razorpay Test Mode)
                           </span>
                         </label>
                       )}
@@ -434,7 +559,8 @@ export default function Checkout() {
                       {localize(item.name_en, item.name_ta)}
                     </p>
                     <p className="text-xs text-muted-brown">
-                      {localize(item.variantName, item.variantName_ta) || item.size} × {item.quantity}
+                      {localize(item.variantName, item.variantName_ta) || item.size} ×{' '}
+                      {item.quantity}
                     </p>
                   </div>
                   <span className="font-semibold text-charcoal">
@@ -467,25 +593,49 @@ export default function Checkout() {
               </div>
             </div>
 
-            {backendNotice && (
-              <div className="mt-4 rounded-lg border border-orange/40 bg-orange-light/50 p-3.5 text-xs text-charcoal">
-                <p className="font-bold">{t.checkout.backendPendingTitle}</p>
-                <p className="mt-1 leading-relaxed text-muted-brown">
-                  {t.checkout.backendPendingDesc}
+            {/* Payment Status Feedback */}
+            {paymentState === 'verifying' && (
+              <div className="mt-4 flex items-center gap-2 rounded-lg bg-sandal-light/70 p-3 text-xs font-medium text-charcoal">
+                <Loader2 className="h-4 w-4 animate-spin text-orange" />
+                <span>{paymentMessage}</span>
+              </div>
+            )}
+
+            {(paymentState === 'failed' || paymentState === 'cancelled') && (
+              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs text-red-700">
+                <p className="font-bold">
+                  {paymentState === 'cancelled'
+                    ? 'Payment Cancelled'
+                    : 'Payment / Order Error'}
                 </p>
-                {submitError && (
-                  <p className="mt-1 font-medium text-red-700">{submitError}</p>
-                )}
+                <p className="mt-1">{paymentMessage}</p>
               </div>
             )}
 
             <button
               type="button"
               onClick={handlePlaceOrder}
-              disabled={!canPlaceOrder || submitting}
+              disabled={!canPlaceOrder || isBusy}
               className="btn-primary mt-5 w-full py-3 text-base"
             >
-              {submitting ? t.checkout.placingOrder : t.checkout.placeOrder}
+              {paymentState === 'creating' ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>{t.checkout.placingOrder}</span>
+                </>
+              ) : paymentState === 'verifying' ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Verifying Payment...</span>
+                </>
+              ) : paymentState === 'failed' || paymentState === 'cancelled' ? (
+                <>
+                  <RefreshCw className="h-4 w-4" />
+                  <span>Retry Payment</span>
+                </>
+              ) : (
+                <span>{t.checkout.placeOrder}</span>
+              )}
             </button>
           </div>
         </div>

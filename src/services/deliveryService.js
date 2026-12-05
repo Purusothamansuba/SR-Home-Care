@@ -87,8 +87,8 @@ export const deliveryService = {
     const isKanchipuram = cleanDistrict === 'kanchipuram'
     const deliveryCharge = isKanchipuram ? 20 : Number(matchedZone.delivery_charge ?? 0)
     const minOrderAmount = Number(matchedZone.min_order_amount ?? 0)
-    const upiAvailable = matchedZone.upi_available !== false
-    const codAvailable = isKanchipuram && matchedZone.cod_available !== false
+    const upiAvailable = matchedZone.upi_allowed !== false
+    const codAvailable = isKanchipuram && matchedZone.cod_allowed !== false
 
     return {
       serviceable: true,
