@@ -1,0 +1,150 @@
+import { supabase, isSupabaseConfigured } from '../lib/supabase'
+
+export const authService = {
+  async signInWithGoogle(redirectTo) {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Supabase is not configured. Check your environment variables.')
+    }
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: redirectTo || `${window.location.origin}/account`,
+      },
+    })
+    if (error) throw error
+    return data
+  },
+
+  async signOut() {
+    if (!supabase) return
+    const { error } = await supabase.auth.signOut()
+    if (error) throw error
+  },
+
+  async getSession() {
+    if (!supabase) return null
+    const { data, error } = await supabase.auth.getSession()
+    if (error) throw error
+    return data.session
+  },
+
+  async getProfile(userId) {
+    if (!supabase || !userId) return null
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle()
+    if (error) throw error
+    return data
+  },
+
+  async updateProfile(userId, updates) {
+    if (!supabase || !userId) throw new Error('Authentication required')
+
+    const { data: existing, error: lookupError } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('id', userId)
+      .maybeSingle()
+
+    if (lookupError) throw lookupError
+
+    const payload = {
+      full_name: updates.full_name ?? null,
+      email: updates.email ?? null,
+      phone: updates.phone ?? null,
+      updated_at: new Date().toISOString(),
+    }
+
+    if (existing?.id) {
+      const { data, error } = await supabase
+        .from('profiles')
+        .update(payload)
+        .eq('id', userId)
+        .select()
+        .single()
+      if (error) throw error
+      return data
+    }
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .insert({
+        id: userId,
+        ...payload,
+      })
+      .select()
+      .single()
+    if (error) throw error
+    return data
+  },
+
+  async checkIsAdmin(userId) {
+    if (!supabase || !userId) return false
+    const { data, error } = await supabase
+      .from('admin_users')
+      .select('user_id')
+      .eq('user_id', userId)
+      .maybeSingle()
+    if (error) {
+      // RLS will deny non-admins or return empty; never grant admin on error
+      return false
+    }
+    return Boolean(data?.user_id)
+  },
+
+  async getAddresses(userId) {
+    if (!supabase || !userId) return []
+    const { data, error } = await supabase
+      .from('addresses')
+      .select('*')
+      .eq('user_id', userId)
+      .order('is_default', { ascending: false })
+      .order('created_at', { ascending: false })
+    if (error) throw error
+    return data || []
+  },
+
+  async saveAddress(userId, address) {
+    if (!supabase || !userId) throw new Error('Authentication required')
+
+    if (address.is_default) {
+      await supabase
+        .from('addresses')
+        .update({ is_default: false })
+        .eq('user_id', userId)
+    }
+
+    if (address.id) {
+      const { id, ...rest } = address
+      const { data, error } = await supabase
+        .from('addresses')
+        .update({ ...rest, user_id: userId })
+        .eq('id', id)
+        .eq('user_id', userId)
+        .select()
+        .single()
+      if (error) throw error
+      return data
+    }
+
+    const { data, error } = await supabase
+      .from('addresses')
+      .insert({ ...address, user_id: userId })
+      .select()
+      .single()
+    if (error) throw error
+    return data
+  },
+
+  async deleteAddress(userId, addressId) {
+    if (!supabase || !userId) throw new Error('Authentication required')
+    const { error } = await supabase
+      .from('addresses')
+      .delete()
+      .eq('id', addressId)
+      .eq('user_id', userId)
+    if (error) throw error
+  },
+}

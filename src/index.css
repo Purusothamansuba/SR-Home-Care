@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', 'Noto Sans Tamil', system-ui, sans-serif;
+    background-color: #FFF9F0;
+    color: #39342F;
+    overflow-x: hidden;
+  }
+}
+
+@layer components {
+  .container-app {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-orange px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition-colors duration-150 hover:bg-orange-hover focus:outline-none focus:ring-2 focus:ring-orange/40 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-sandal-dark bg-white px-5 py-2.5 text-sm font-semibold text-charcoal transition-colors duration-150 hover:border-charcoal/30 hover:bg-sandal-light/40 focus:outline-none focus:ring-2 focus:ring-sandal-dark/50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-charcoal transition-colors duration-150 hover:bg-sandal-light/60;
+  }
+
+  .input-field {
+    @apply w-full rounded-lg border border-sandal-dark/80 bg-white px-3.5 py-2.5 text-sm text-charcoal placeholder:text-muted-brown-light focus:border-orange focus:outline-none focus:ring-2 focus:ring-orange/20 disabled:bg-cream-dark disabled:text-muted-brown;
+  }
+
+  .card-surface {
+    @apply rounded-xl border border-sandal/80 bg-white shadow-soft;
+  }
+}
