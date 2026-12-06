@@ -19,7 +19,7 @@ export function AuthProvider({ children }) {
     }
     try {
       const [profileData, adminStatus] = await Promise.all([
-        authService.getProfile(currentUser.id).catch(() => null),
+        authService.ensureProfile(currentUser).catch(() => null),
         authService.checkIsAdmin(currentUser.id).catch(() => false),
       ])
       setProfile(profileData)

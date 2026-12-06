@@ -173,6 +173,29 @@ Deno.serve(async (req) => {
     const total = subtotal + deliveryCharge
     const orderNumber = `SR-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`
 
+    // Ensure a matching public.profiles row exists before inserting into orders
+    // (prevents orders_user_id_fkey 500 when a customer has no profile row yet)
+    const fallbackName =
+      String(address.full_name ?? '').trim() ||
+      String(user.user_metadata?.full_name ?? user.user_metadata?.name ?? '').trim() ||
+      (user.email ? user.email.split('@')[0] : 'Customer')
+
+    const { error: profileUpsertErr } = await adminClient
+      .from('profiles')
+      .upsert(
+        {
+          id: user.id,
+          full_name: fallbackName,
+          email: user.email ?? null,
+          phone: String(address.phone ?? '').trim() || null,
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      )
+
+    if (profileUpsertErr) {
+      return jsonResponse({ error: profileUpsertErr.message }, 500)
+    }
+
     // 4. COD flow (Kanchipuram only, remains unpaid until admin records collection)
     if (paymentMethod === 'cod') {
       const { data: order, error: orderErr } = await adminClient

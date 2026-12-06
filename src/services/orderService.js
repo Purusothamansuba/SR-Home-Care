@@ -1,5 +1,46 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 
+async function invokeAuthenticatedFunction(fnName, payload, fallbackMessage) {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error('Supabase is not configured.')
+  }
+
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession()
+
+  if (sessionError || !session?.access_token) {
+    throw new Error('Your session has expired. Please sign in again to continue.')
+  }
+
+  const { data, error } = await supabase.functions.invoke(fnName, {
+    body: payload,
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+    },
+  })
+
+  if (error) {
+    let detailedMessage = error.message || fallbackMessage
+    if (error.context && typeof error.context.json === 'function') {
+      try {
+        const errBody = await error.context.json()
+        if (errBody?.error) detailedMessage = errBody.error
+      } catch {
+        // Ignore non-JSON error body
+      }
+    }
+    throw new Error(detailedMessage)
+  }
+
+  if (data?.error) {
+    throw new Error(data.error)
+  }
+
+  return data
+}
+
 export const orderService = {
   async getCustomerOrders(userId) {
     if (!isSupabaseConfigured || !supabase || !userId) return []
@@ -32,40 +73,18 @@ export const orderService = {
   },
 
   async createRazorpayOrder(payload) {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase is not configured.')
-    }
-
-    const { data, error } = await supabase.functions.invoke('create-razorpay-order', {
-      body: payload,
-    })
-
-    if (error) {
-      throw new Error(error.message || 'Unable to create order.')
-    }
-    if (data?.error) {
-      throw new Error(data.error)
-    }
-
-    return data
+    return invokeAuthenticatedFunction(
+      'create-razorpay-order',
+      payload,
+      'Unable to create order.'
+    )
   },
 
   async verifyRazorpayPayment(payload) {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase is not configured.')
-    }
-
-    const { data, error } = await supabase.functions.invoke('verify-razorpay-payment', {
-      body: payload,
-    })
-
-    if (error) {
-      throw new Error(error.message || 'Payment signature verification failed.')
-    }
-    if (data?.error) {
-      throw new Error(data.error)
-    }
-
-    return data
+    return invokeAuthenticatedFunction(
+      'verify-razorpay-payment',
+      payload,
+      'Payment signature verification failed.'
+    )
   },
 }

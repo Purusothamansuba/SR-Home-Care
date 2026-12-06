@@ -39,6 +39,34 @@ export const authService = {
     return data
   },
 
+  async ensureProfile(user) {
+    if (!supabase || !user?.id) return null
+    const existing = await this.getProfile(user.id)
+    if (existing) return existing
+
+    const fallbackName =
+      user.user_metadata?.full_name ||
+      user.user_metadata?.name ||
+      (user.email ? user.email.split('@')[0] : 'Customer')
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .upsert(
+        {
+          id: user.id,
+          full_name: fallbackName,
+          email: user.email ?? null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      )
+      .select()
+      .maybeSingle()
+
+    if (error) throw error
+    return data || (await this.getProfile(user.id))
+  },
+
   async updateProfile(userId, updates) {
     if (!supabase || !userId) throw new Error('Authentication required')
 
