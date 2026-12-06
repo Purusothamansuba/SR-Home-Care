@@ -11,7 +11,7 @@ import { formatCurrency, formatDateTime } from '../utils/format'
 export default function OrderDetails() {
   const { orderNumber } = useParams()
   const { user } = useAuth()
-  const { t } = useTranslation()
+  const { t, localize } = useTranslation()
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -55,7 +55,7 @@ export default function OrderDetails() {
     )
   }
 
-  const addr = order.address_snapshot || {}
+  const addr = order.delivery_address || order.address_snapshot || {}
 
   return (
     <div className="container-app py-8 sm:py-12">
@@ -95,9 +95,11 @@ export default function OrderDetails() {
             {(order.order_items || []).map((item) => (
               <div key={item.id} className="flex items-center justify-between py-3">
                 <div>
-                  <p className="font-semibold text-charcoal">{item.product_name}</p>
+                  <p className="font-semibold text-charcoal">
+                    {localize(item.product_name_en, item.product_name_ta) || item.product_name}
+                  </p>
                   <p className="text-xs text-muted-brown">
-                    {item.variant_name} × {item.quantity}
+                    {item.variant_name_en || item.variant_name} × {item.quantity}
                   </p>
                 </div>
                 <span className="font-bold text-charcoal">
@@ -118,7 +120,7 @@ export default function OrderDetails() {
             </div>
             <div className="flex justify-between text-base font-extrabold text-charcoal">
               <span>{t.account.total}</span>
-              <span>{formatCurrency(order.total_amount)}</span>
+              <span>{formatCurrency(order.total ?? order.total_amount)}</span>
             </div>
           </div>
         </div>
@@ -132,8 +134,10 @@ export default function OrderDetails() {
               {order.customer_name || addr.full_name}
             </p>
             <p>{order.customer_phone || addr.phone}</p>
-            <p>{addr.address_line_1}</p>
-            {addr.address_line_2 && <p>{addr.address_line_2}</p>}
+            <p>{addr.address_line_1 || addr.address_line1}</p>
+            {(addr.address_line_2 || addr.address_line2) && (
+              <p>{addr.address_line_2 || addr.address_line2}</p>
+            )}
             <p>
               {addr.area}, {addr.city}
             </p>

@@ -45,7 +45,6 @@ export async function requireAdmin(
 
   const adminClient = createClient(supabaseUrl, serviceRoleKey)
 
-  // CHECK: confirm whether `admin_users` also has an `is_active` column to filter on
   const { data: adminRow, error: adminErr } = await adminClient
     .from('admin_users')
     .select('user_id')

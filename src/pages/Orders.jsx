@@ -80,7 +80,7 @@ export default function Orders() {
 
                 <div className="flex items-center gap-4">
                   <span className="text-base font-extrabold text-charcoal">
-                    {formatCurrency(order.total_amount)}
+                    {formatCurrency(order.total ?? order.total_amount)}
                   </span>
                   <Link
                     to={`/orders/${order.order_number}`}

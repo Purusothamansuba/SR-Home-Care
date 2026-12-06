@@ -8,7 +8,6 @@ const ORDER_STATUSES = [
   'pending',
   'confirmed',
   'processing',
-  'packed',
   'shipped',
   'delivered',
   'cancelled',
@@ -120,7 +119,7 @@ export default function AdminOrders() {
                     {formatDateTime(order.created_at)}
                   </td>
                   <td className="px-4 py-3 font-bold">
-                    {formatCurrency(order.total_amount)}
+                    {formatCurrency(order.total ?? order.total_amount)}
                   </td>
                   <td className="px-4 py-3 text-xs">
                     <span className="font-semibold uppercase">

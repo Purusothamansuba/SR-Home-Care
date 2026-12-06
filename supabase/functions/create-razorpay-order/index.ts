@@ -83,7 +83,7 @@ Deno.serve(async (req) => {
       product_id: string
       variant_id: string
       product_name_en: string
-      product_name_ta: string | null
+      product_name_ta: string
       variant_name_en: string
       unit_price: number
       quantity: number
@@ -117,7 +117,7 @@ Deno.serve(async (req) => {
         product_id: dbVar.product_id,
         variant_id: dbVar.id,
         product_name_en: dbVar.products.name_en,
-        product_name_ta: dbVar.products.name_ta ?? null,
+        product_name_ta: dbVar.products.name_ta || dbVar.products.name_en,
         variant_name_en: dbVar.variant_name_en,
         unit_price: unitPrice,
         quantity: qty,
@@ -196,7 +196,7 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: profileUpsertErr.message }, 500)
     }
 
-    // 4. COD flow (Kanchipuram only, remains unpaid until admin records collection)
+    // 4. COD flow (Kanchipuram only, remains pending until admin records collection)
     if (paymentMethod === 'cod') {
       const { data: order, error: orderErr } = await adminClient
         .from('orders')
@@ -206,11 +206,13 @@ Deno.serve(async (req) => {
           customer_name: String(address.full_name).trim(),
           customer_phone: String(address.phone).trim(),
           delivery_address: address,
+          delivery_district: district,
+          delivery_pincode: pincode,
           subtotal,
           delivery_charge: deliveryCharge,
           total,
           payment_method: 'cod',
-          payment_status: 'unpaid',
+          payment_status: 'pending',
           order_status: 'confirmed',
           delivery_zone_id: matchedZone.id,
         })
@@ -219,20 +221,22 @@ Deno.serve(async (req) => {
 
       if (orderErr) return jsonResponse({ error: orderErr.message }, 500)
 
-      await adminClient.from('order_items').insert(
+      const { error: itemsErr } = await adminClient.from('order_items').insert(
         validatedItems.map(({ current_stock: _cs, ...item }) => ({
           ...item,
           order_id: order.id,
         }))
       )
+      if (itemsErr) return jsonResponse({ error: itemsErr.message }, 500)
 
-      await adminClient.from('payments').insert({
+      const { error: paymentErr } = await adminClient.from('payments').insert({
         order_id: order.id,
         amount: total,
-        status: 'unpaid',
+        status: 'pending',
         method: 'cod',
         gateway: 'cod',
       })
+      if (paymentErr) return jsonResponse({ error: paymentErr.message }, 500)
 
       for (const item of validatedItems) {
         await adminClient
@@ -288,12 +292,14 @@ Deno.serve(async (req) => {
         customer_name: String(address.full_name).trim(),
         customer_phone: String(address.phone).trim(),
         delivery_address: address,
+        delivery_district: district,
+        delivery_pincode: pincode,
         subtotal,
         delivery_charge: deliveryCharge,
         total,
         payment_method: 'upi',
         payment_status: 'pending',
-        order_status: 'pending_payment',
+        order_status: 'pending',
         delivery_zone_id: matchedZone.id,
       })
       .select('id, order_number')
@@ -301,21 +307,23 @@ Deno.serve(async (req) => {
 
     if (orderErr) return jsonResponse({ error: orderErr.message }, 500)
 
-    await adminClient.from('order_items').insert(
+    const { error: itemsErr } = await adminClient.from('order_items').insert(
       validatedItems.map(({ current_stock: _cs, ...item }) => ({
         ...item,
         order_id: order.id,
       }))
     )
+    if (itemsErr) return jsonResponse({ error: itemsErr.message }, 500)
 
-    await adminClient.from('payments').insert({
+    const { error: paymentErr } = await adminClient.from('payments').insert({
       order_id: order.id,
       amount: total,
-      status: 'created',
+      status: 'pending',
       method: 'upi',
       gateway: 'razorpay',
       gateway_order_id: rzpOrder.id,
     })
+    if (paymentErr) return jsonResponse({ error: paymentErr.message }, 500)
 
     return jsonResponse({
       mode: 'razorpay',

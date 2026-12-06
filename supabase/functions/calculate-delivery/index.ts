@@ -80,13 +80,8 @@ Deno.serve(async (req) => {
     const isKanchipuram = cleanDistrict === 'kanchipuram'
     const deliveryCharge = isKanchipuram ? 20 : Number(matchedZone.delivery_charge ?? 0)
     const minOrderAmount = Number(matchedZone.min_order_amount ?? 0)
-
-    // CHECK: `delivery_zones` uses `upi_allowed`/`cod_allowed` in `create-razorpay-order` & `deliveryService.js`,
-    // whereas `AdminDelivery.jsx` uses `upi_available`/`cod_available`. Confirm actual column names in migrations.
-    const upiFlag = matchedZone.upi_allowed ?? matchedZone.upi_available
-    const codFlag = matchedZone.cod_allowed ?? matchedZone.cod_available
-    const upiAvailable = upiFlag !== false
-    const codAvailable = isKanchipuram && codFlag !== false
+    const upiAvailable = matchedZone.upi_allowed !== false
+    const codAvailable = isKanchipuram && matchedZone.cod_allowed !== false
 
     const safeSubtotal = Number.isFinite(subtotal) && subtotal >= 0 ? subtotal : 0
 

@@ -1,12 +1,10 @@
 import { corsHeaders, jsonResponse } from '../_shared/razorpay.ts'
 import { requireAdmin } from '../_shared/admin.ts'
 
-// CHECK: verify allowed values match the `orders.order_status` CHECK constraint in migrations
 const ALLOWED_ORDER_STATUSES = new Set([
   'pending',
   'confirmed',
   'processing',
-  'packed',
   'shipped',
   'delivered',
   'cancelled',
@@ -53,7 +51,6 @@ Deno.serve(async (req) => {
 
     const now = new Date().toISOString()
 
-    // CHECK: confirm `orders` has `updated_at` column
     const { data: updatedOrder, error: updateErr } = await adminClient
       .from('orders')
       .update({

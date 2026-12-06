@@ -11,8 +11,8 @@ const EMPTY_ZONE = {
   pincode: '',
   delivery_charge: 0,
   min_order_amount: 0,
-  upi_available: true,
-  cod_available: false,
+  upi_allowed: true,
+  cod_allowed: false,
   is_active: true,
 }
 
@@ -163,9 +163,9 @@ export default function AdminDelivery() {
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input
                   type="checkbox"
-                  checked={form.upi_available}
+                  checked={form.upi_allowed}
                   onChange={(e) =>
-                    setForm({ ...form, upi_available: e.target.checked })
+                    setForm({ ...form, upi_allowed: e.target.checked })
                   }
                 />
                 UPI Available
@@ -173,9 +173,9 @@ export default function AdminDelivery() {
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input
                   type="checkbox"
-                  checked={form.cod_available}
+                  checked={form.cod_allowed}
                   onChange={(e) =>
-                    setForm({ ...form, cod_available: e.target.checked })
+                    setForm({ ...form, cod_allowed: e.target.checked })
                   }
                 />
                 COD Available
@@ -244,8 +244,8 @@ export default function AdminDelivery() {
                     {formatCurrency(zone.min_order_amount)}
                   </td>
                   <td className="px-4 py-3 text-xs">
-                    {zone.upi_available ? 'UPI ' : ''}
-                    {zone.cod_available ? '· COD' : ''}
+                    {zone.upi_allowed ? 'UPI ' : ''}
+                    {zone.cod_allowed ? '· COD' : ''}
                   </td>
                   <td className="px-4 py-3">
                     <span

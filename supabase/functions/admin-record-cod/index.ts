@@ -53,7 +53,6 @@ Deno.serve(async (req) => {
 
     const now = new Date().toISOString()
 
-    // CHECK: confirm `orders.payment_status` CHECK constraint allows 'paid' (or expects 'collected')
     const { data: updatedOrder, error: updateOrderErr } = await adminClient
       .from('orders')
       .update({
@@ -79,7 +78,6 @@ Deno.serve(async (req) => {
     }
 
     if (existingPayment) {
-      // CHECK: confirm `payments.status` CHECK constraint allows 'collected' (or expects 'paid'/'captured')
       const { error: payUpdateErr } = await adminClient
         .from('payments')
         .update({

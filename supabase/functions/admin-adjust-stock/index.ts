@@ -41,12 +41,14 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Product variant not found.' }, 404)
     }
 
-    // CHECK: if `product_variants` has `updated_at`, or if an inventory audit table (e.g. `inventory_logs`) exists, update/insert `reason` and `user.id` here
     const { data: updatedVariant, error: updateErr } = await adminClient
       .from('product_variants')
-      .update({ stock: parsedStock })
+      .update({
+        stock: parsedStock,
+        updated_at: new Date().toISOString(),
+      })
       .eq('id', variantId)
-      .select('id, stock')
+      .select('id, stock, updated_at')
       .single()
 
     if (updateErr) {

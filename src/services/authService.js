@@ -144,12 +144,25 @@ export const authService = {
         .eq('user_id', userId)
     }
 
+    const payload = {
+      user_id: userId,
+      full_name: String(address.full_name ?? '').trim(),
+      phone: String(address.phone ?? address.mobile ?? '').trim(),
+      address_line1: String(address.address_line1 ?? address.address_line_1 ?? '').trim(),
+      address_line2: String(address.address_line2 ?? address.address_line_2 ?? '').trim() || null,
+      area: String(address.area ?? '').trim() || null,
+      city: String(address.city ?? '').trim(),
+      district: String(address.district ?? '').trim(),
+      state: 'Tamil Nadu',
+      pincode: String(address.pincode ?? '').trim(),
+      is_default: Boolean(address.is_default),
+    }
+
     if (address.id) {
-      const { id, ...rest } = address
       const { data, error } = await supabase
         .from('addresses')
-        .update({ ...rest, user_id: userId })
-        .eq('id', id)
+        .update(payload)
+        .eq('id', address.id)
         .eq('user_id', userId)
         .select()
         .single()
@@ -159,7 +172,7 @@ export const authService = {
 
     const { data, error } = await supabase
       .from('addresses')
-      .insert({ ...address, user_id: userId })
+      .insert(payload)
       .select()
       .single()
     if (error) throw error
