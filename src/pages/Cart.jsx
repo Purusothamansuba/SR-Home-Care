@@ -1,8 +1,19 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Minus, Plus, ShoppingBag, Trash2, ArrowRight } from 'lucide-react'
+import {
+  Minus,
+  Plus,
+  ShoppingBag,
+  Trash2,
+  ArrowRight,
+  Truck,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react'
 import { AssetImage } from '../components/common/AssetImage'
 import { EmptyState } from '../components/common/EmptyState'
 import { getProductImageUrl } from '../lib/supabase'
+import { deliveryService } from '../services/deliveryService'
 import { useCartStore } from '../store/cartStore'
 import { useTranslation } from '../hooks/useTranslation'
 import { formatCurrency } from '../utils/format'
@@ -18,6 +29,32 @@ export default function Cart() {
     (sum, item) => sum + (Number(item.price) || 0) * (item.quantity || 0),
     0
   )
+
+  const [deliveryDistrict, setDeliveryDistrict] = useState('')
+  const [deliveryPin, setDeliveryPin] = useState('')
+  const [checkingDelivery, setCheckingDelivery] = useState(false)
+  const [deliveryCheck, setDeliveryCheck] = useState(null)
+  const [deliveryError, setDeliveryError] = useState('')
+
+  const handleCheckDelivery = async (e) => {
+    e.preventDefault()
+    if (!deliveryDistrict.trim() || !deliveryPin.trim()) return
+    try {
+      setCheckingDelivery(true)
+      setDeliveryError('')
+      const res = await deliveryService.verifyDelivery({
+        district: deliveryDistrict.trim(),
+        pincode: deliveryPin.trim(),
+        state: 'Tamil Nadu',
+        subtotal,
+      })
+      setDeliveryCheck(res)
+    } catch (err) {
+      setDeliveryError(err.message || 'Unable to check delivery availability.')
+    } finally {
+      setCheckingDelivery(false)
+    }
+  }
 
   if (items.length === 0) {
     return (
@@ -156,6 +193,88 @@ export default function Cart() {
             <p className="mt-3 text-xs leading-relaxed text-muted-brown">
               {t.cart.subtotalNote}
             </p>
+
+            {/* Early Delivery & COD Checker */}
+            <div className="mt-4 border-t border-sandal pt-4">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-charcoal">
+                <Truck className="h-3.5 w-3.5 text-orange" />
+                <span>Check Delivery &amp; COD</span>
+              </div>
+              <form onSubmit={handleCheckDelivery} className="mt-2.5 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder="District (e.g. Kanchipuram)"
+                    value={deliveryDistrict}
+                    onChange={(e) => {
+                      setDeliveryDistrict(e.target.value)
+                      setDeliveryCheck(null)
+                    }}
+                    className="input-field py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    required
+                    pattern="[0-9]{6}"
+                    placeholder="6-digit PIN"
+                    value={deliveryPin}
+                    onChange={(e) => {
+                      setDeliveryPin(e.target.value)
+                      setDeliveryCheck(null)
+                    }}
+                    className="input-field py-1.5 text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={checkingDelivery}
+                  className="btn-secondary w-full py-1.5 text-xs"
+                >
+                  {checkingDelivery ? 'Checking...' : 'Check Availability'}
+                </button>
+              </form>
+
+              {deliveryError && (
+                <p className="mt-2 text-xs text-red-600">{deliveryError}</p>
+              )}
+
+              {deliveryCheck && (
+                <div
+                  className={`mt-2.5 rounded-lg p-2.5 text-xs ${
+                    deliveryCheck.serviceable
+                      ? 'bg-emerald-50 text-emerald-800'
+                      : 'bg-red-50 text-red-700'
+                  }`}
+                >
+                  {deliveryCheck.serviceable ? (
+                    <div className="space-y-1">
+                      <p className="flex items-center gap-1.5 font-semibold">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          Delivery: {formatCurrency(deliveryCheck.deliveryCharge)} · Est.
+                          Total: {formatCurrency(deliveryCheck.totalAmount)}
+                        </span>
+                      </p>
+                      <p>
+                        UPI: <strong>{deliveryCheck.upiAvailable ? 'Yes' : 'No'}</strong> ·
+                        COD: <strong>{deliveryCheck.codAvailable ? 'Yes' : 'No'}</strong>
+                      </p>
+                      {deliveryCheck.meetsMinOrder === false && (
+                        <p className="text-orange">
+                          Min order: {formatCurrency(deliveryCheck.minOrderAmount)}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="flex items-center gap-1.5">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{deliveryCheck.reason || 'Not serviceable'}</span>
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
 
             <Link
               to="/checkout"

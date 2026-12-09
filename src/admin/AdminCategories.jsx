@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Plus, Pencil } from 'lucide-react'
+import { Plus, Pencil, Trash2 } from 'lucide-react'
 import { adminService } from '../services/adminService'
 import { useTranslation } from '../hooks/useTranslation'
 import { LoadingSpinner } from '../components/common/LoadingSpinner'
@@ -54,6 +54,16 @@ export default function AdminCategories() {
       setError(err.message || 'Failed to save category.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleDelete = async (categoryId) => {
+    try {
+      setError('')
+      await adminService.deleteCategory(categoryId)
+      await load()
+    } catch (err) {
+      setError(err.message || 'Failed to delete category (ensure no products are linked).')
     }
   }
 
@@ -198,17 +208,27 @@ export default function AdminCategories() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForm(cat)
-                        setShowForm(true)
-                      }}
-                      className="inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold text-charcoal hover:bg-cream"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      <span>Edit</span>
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm(cat)
+                          setShowForm(true)
+                        }}
+                        className="inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-semibold text-charcoal hover:bg-cream"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(cat.id)}
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
+                        aria-label="Delete category"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

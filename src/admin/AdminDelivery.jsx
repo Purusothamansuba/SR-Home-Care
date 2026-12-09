@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Plus, Pencil, Trash2 } from 'lucide-react'
+import { Plus, Pencil, Trash2, CheckCircle2, AlertCircle } from 'lucide-react'
 import { adminService } from '../services/adminService'
+import { deliveryService } from '../services/deliveryService'
 import { useTranslation } from '../hooks/useTranslation'
 import { LoadingSpinner } from '../components/common/LoadingSpinner'
 import { formatCurrency } from '../utils/format'
@@ -24,6 +25,14 @@ export default function AdminDelivery() {
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  const [testForm, setTestForm] = useState({
+    district: 'Kanchipuram',
+    pincode: '631501',
+    subtotal: '500',
+  })
+  const [testingDelivery, setTestingDelivery] = useState(false)
+  const [testResult, setTestResult] = useState(null)
 
   const load = async () => {
     try {
@@ -68,6 +77,25 @@ export default function AdminDelivery() {
       await load()
     } catch (err) {
       setError(err.message || 'Failed to delete zone.')
+    }
+  }
+
+  const handleTestDelivery = async (e) => {
+    e.preventDefault()
+    try {
+      setTestingDelivery(true)
+      setError('')
+      const result = await deliveryService.verifyDelivery({
+        district: testForm.district,
+        pincode: testForm.pincode,
+        state: 'Tamil Nadu',
+        subtotal: Number(testForm.subtotal) || 0,
+      })
+      setTestResult(result)
+    } catch (err) {
+      setError(err.message || 'Delivery check failed.')
+    } finally {
+      setTestingDelivery(false)
     }
   }
 
@@ -287,6 +315,95 @@ export default function AdminDelivery() {
           </table>
         </div>
       )}
+
+      {/* Live Delivery Calculator Test (uses calculate-delivery Edge Function) */}
+      <div className="card-surface p-6 space-y-4">
+        <div>
+          <h2 className="text-lg font-bold text-charcoal">
+            Test Delivery Zone Calculator
+          </h2>
+          <p className="mt-1 text-xs text-muted-brown">
+            Calls the <code>calculate-delivery</code> Edge Function to verify delivery charge,
+            minimum order, and UPI/COD eligibility for any Tamil Nadu address.
+          </p>
+        </div>
+
+        <form
+          onSubmit={handleTestDelivery}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end"
+        >
+          <div>
+            <label className="mb-1 block text-xs font-medium">District</label>
+            <input
+              type="text"
+              required
+              value={testForm.district}
+              onChange={(e) => setTestForm({ ...testForm, district: e.target.value })}
+              className="input-field text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">PIN Code</label>
+            <input
+              type="text"
+              required
+              value={testForm.pincode}
+              onChange={(e) => setTestForm({ ...testForm, pincode: e.target.value })}
+              className="input-field text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium">Subtotal (₹)</label>
+            <input
+              type="number"
+              min="0"
+              value={testForm.subtotal}
+              onChange={(e) => setTestForm({ ...testForm, subtotal: e.target.value })}
+              className="input-field text-xs"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={testingDelivery}
+            className="btn-secondary text-xs"
+          >
+            {testingDelivery ? 'Testing...' : 'Run Check'}
+          </button>
+        </form>
+
+        {testResult && (
+          <div
+            className={`rounded-lg border p-3 text-xs ${
+              testResult.serviceable
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : 'border-red-200 bg-red-50 text-red-700'
+            }`}
+          >
+            <div className="flex items-center gap-2 font-bold">
+              {testResult.serviceable ? (
+                <CheckCircle2 className="h-4 w-4" />
+              ) : (
+                <AlertCircle className="h-4 w-4" />
+              )}
+              <span>
+                {testResult.serviceable ? 'Serviceable' : testResult.reason || 'Not serviceable'}
+              </span>
+              <span className="ml-auto rounded bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-charcoal">
+                {testResult.serverVerified ? 'Edge Function Verified' : 'Client Fallback'}
+              </span>
+            </div>
+            {testResult.serviceable && (
+              <p className="mt-1.5">
+                Charge: <strong>{formatCurrency(testResult.deliveryCharge)}</strong> · Min Order:{' '}
+                <strong>{formatCurrency(testResult.minOrderAmount)}</strong> · UPI:{' '}
+                <strong>{testResult.upiAvailable ? 'Yes' : 'No'}</strong> · COD:{' '}
+                <strong>{testResult.codAvailable ? 'Yes' : 'No'}</strong> · Total:{' '}
+                <strong>{formatCurrency(testResult.totalAmount)}</strong>
+              </p>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

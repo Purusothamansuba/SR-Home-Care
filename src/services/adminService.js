@@ -1,58 +1,172 @@
 import { supabase, PRODUCT_IMAGES_BUCKET } from '../lib/supabase'
 
+async function invokeAdminFunction(fnName, payload, fallbackMessage) {
+  if (!supabase) throw new Error('Supabase not configured')
+
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession()
+
+  if (sessionError || !session?.access_token) {
+    throw new Error('Your session has expired. Please sign in again.')
+  }
+
+  const { data, error } = await supabase.functions.invoke(fnName, {
+    body: payload,
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+    },
+  })
+
+  if (error) {
+    let detailedMessage = error.message || fallbackMessage
+    if (error.context && typeof error.context.json === 'function') {
+      try {
+        const errBody = await error.context.json()
+        if (errBody?.error) detailedMessage = errBody.error
+      } catch {
+        // Ignore non-JSON error body
+      }
+    }
+    throw new Error(detailedMessage)
+  }
+
+  if (data?.error) {
+    throw new Error(data.error)
+  }
+
+  return data
+}
+
 export const adminService = {
-  async getDashboardMetrics() {
+  async getDashboardMetrics(dateRange = 'all') {
     if (!supabase) {
       return {
         totalOrders: 0,
         pendingOrders: 0,
         deliveredOrders: 0,
+        cancelledOrders: 0,
         collectedRevenue: 0,
+        upiRevenue: 0,
+        codRevenue: 0,
+        pendingCodRevenue: 0,
+        upiOrdersCount: 0,
+        codOrdersCount: 0,
         activeProducts: 0,
         lowStockVariants: 0,
+        recentOrders: [],
+        lowStockItems: [],
       }
     }
 
     const [ordersRes, paymentsRes, productsRes, variantsRes] = await Promise.all([
-      supabase.from('orders').select('id, order_status'),
-      supabase.from('payments').select('amount, status'),
-      supabase.from('products').select('id, is_active'),
-      supabase.from('product_variants').select('id, stock, is_active'),
+      supabase
+        .from('orders')
+        .select(
+          'id, order_number, customer_name, customer_phone, delivery_district, delivery_pincode, total, order_status, payment_status, payment_method, created_at'
+        )
+        .order('created_at', { ascending: false }),
+      supabase.from('payments').select('amount, status, method, created_at'),
+      supabase.from('products').select('id, name_en, is_active'),
+      supabase
+        .from('product_variants')
+        .select('id, product_id, variant_name_en, sku, stock, is_active'),
     ])
 
-    const orders = ordersRes.data || []
-    const payments = paymentsRes.data || []
+    const allOrders = ordersRes.data || []
+    const allPayments = paymentsRes.data || []
     const products = productsRes.data || []
     const variants = variantsRes.data || []
 
+    let cutoffMs = null
+    const now = new Date()
+    if (dateRange === 'today') {
+      cutoffMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    } else if (dateRange === '7d') {
+      cutoffMs = now.getTime() - 7 * 24 * 60 * 60 * 1000
+    } else if (dateRange === '30d') {
+      cutoffMs = now.getTime() - 30 * 24 * 60 * 60 * 1000
+    }
+
+    const inRange = (row) => {
+      if (cutoffMs === null) return true
+      const ts = row?.created_at ? new Date(row.created_at).getTime() : 0
+      return ts >= cutoffMs
+    }
+
+    const orders = allOrders.filter(inRange)
+    const payments = allPayments.filter(inRange)
+
+    const productNameMap = new Map(products.map((p) => [p.id, p.name_en]))
+
     const totalOrders = orders.length
     const pendingOrders = orders.filter((o) =>
-      ['pending', 'confirmed', 'processing', 'packed'].includes(
+      ['pending', 'confirmed', 'processing'].includes(
         (o.order_status || '').toLowerCase()
       )
     ).length
     const deliveredOrders = orders.filter(
       (o) => (o.order_status || '').toLowerCase() === 'delivered'
     ).length
+    const cancelledOrders = orders.filter(
+      (o) => (o.order_status || '').toLowerCase() === 'cancelled'
+    ).length
 
-    const collectedRevenue = payments
-      .filter((p) =>
-        ['captured', 'paid', 'collected'].includes((p.status || '').toLowerCase())
-      )
+    const collectedPayments = payments.filter((p) =>
+      ['captured', 'paid', 'collected'].includes((p.status || '').toLowerCase())
+    )
+    const collectedRevenue = collectedPayments.reduce(
+      (sum, p) => sum + (Number(p.amount) || 0),
+      0
+    )
+    const upiRevenue = collectedPayments
+      .filter((p) => (p.method || '').toLowerCase() === 'upi')
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    const codRevenue = collectedPayments
+      .filter((p) => (p.method || '').toLowerCase() === 'cod')
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
 
-    const activeProducts = products.filter((p) => p.is_active !== false).length
-    const lowStockVariants = variants.filter(
-      (v) => v.is_active !== false && (v.stock ?? 0) <= 5
+    const pendingCodRevenue = orders
+      .filter(
+        (o) =>
+          (o.payment_method || '').toLowerCase() === 'cod' &&
+          (o.order_status || '').toLowerCase() !== 'cancelled' &&
+          !['paid', 'collected'].includes((o.payment_status || '').toLowerCase())
+      )
+      .reduce((sum, o) => sum + (Number(o.total) || 0), 0)
+
+    const upiOrdersCount = orders.filter(
+      (o) => (o.payment_method || '').toLowerCase() === 'upi'
     ).length
+    const codOrdersCount = orders.filter(
+      (o) => (o.payment_method || '').toLowerCase() === 'cod'
+    ).length
+
+    const activeProducts = products.filter((p) => p.is_active !== false).length
+    const lowStockList = variants
+      .filter((v) => v.is_active !== false && (v.stock ?? 0) <= 5)
+      .sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0))
+      .map((v) => ({
+        ...v,
+        productName: productNameMap.get(v.product_id) || 'Product',
+      }))
 
     return {
       totalOrders,
       pendingOrders,
       deliveredOrders,
+      cancelledOrders,
       collectedRevenue,
+      upiRevenue,
+      codRevenue,
+      pendingCodRevenue,
+      upiOrdersCount,
+      codOrdersCount,
       activeProducts,
-      lowStockVariants,
+      lowStockVariants: lowStockList.length,
+      recentOrders: orders.slice(0, 5),
+      lowStockItems: lowStockList.slice(0, 6),
     }
   },
 
@@ -230,6 +344,15 @@ export const adminService = {
     return data
   },
 
+  async deleteCategory(categoryId) {
+    if (!supabase) throw new Error('Supabase not configured')
+    const { error } = await supabase
+      .from('categories')
+      .delete()
+      .eq('id', categoryId)
+    if (error) throw error
+  },
+
   async getAllOrders() {
     if (!supabase) return []
     const { data, error } = await supabase
@@ -245,49 +368,31 @@ export const adminService = {
   },
 
   /**
-   * Order status updates & COD collection recording must go through
-   * protected backend Edge Functions (`admin-update-order` / `admin-record-cod`).
+   * Order status updates, COD collection recording & stock adjustments must go through
+   * protected backend Edge Functions (`admin-update-order` / `admin-record-cod` / `admin-adjust-stock`).
    */
   async updateOrderStatus(orderId, orderStatus) {
-    if (!supabase) throw new Error('Supabase not configured')
-    const { data, error } = await supabase.functions.invoke('admin-update-order', {
-      body: { orderId, orderStatus },
-    })
-    if (error) {
-      throw new Error(
-        error.message ||
-          'Protected backend function (admin-update-order) is not deployed.'
-      )
-    }
-    return data
+    return invokeAdminFunction(
+      'admin-update-order',
+      { orderId, orderStatus },
+      'Protected backend function (admin-update-order) is not deployed.'
+    )
   },
 
   async recordCodCollection(orderId) {
-    if (!supabase) throw new Error('Supabase not configured')
-    const { data, error } = await supabase.functions.invoke('admin-record-cod', {
-      body: { orderId },
-    })
-    if (error) {
-      throw new Error(
-        error.message ||
-          'Protected backend function (admin-record-cod) is not deployed.'
-      )
-    }
-    return data
+    return invokeAdminFunction(
+      'admin-record-cod',
+      { orderId },
+      'Protected backend function (admin-record-cod) is not deployed.'
+    )
   },
 
   async adjustInventory(variantId, newStock, reason = '') {
-    if (!supabase) throw new Error('Supabase not configured')
-    const { data, error } = await supabase.functions.invoke('admin-adjust-stock', {
-      body: { variantId, newStock, reason },
-    })
-    if (error) {
-      throw new Error(
-        error.message ||
-          'Protected backend function (admin-adjust-stock) is not deployed.'
-      )
-    }
-    return data
+    return invokeAdminFunction(
+      'admin-adjust-stock',
+      { variantId, newStock, reason },
+      'Protected backend function (admin-adjust-stock) is not deployed.'
+    )
   },
 
   async getAllDeliveryZones() {

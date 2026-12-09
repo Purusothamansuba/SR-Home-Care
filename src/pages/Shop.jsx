@@ -21,6 +21,7 @@ export default function Shop({ fixedCategorySlug = null }) {
     fixedCategorySlug || searchParams.get('category') || 'all'
   )
   const [sortBy, setSortBy] = useState('featured')
+  const [inStockOnly, setInStockOnly] = useState(false)
 
   useEffect(() => {
     setSelectedCategory(fixedCategorySlug || searchParams.get('category') || 'all')
@@ -61,16 +62,28 @@ export default function Shop({ fixedCategorySlug = null }) {
         if (catSlug !== selectedCategory.toLowerCase()) return false
       }
 
+      if (inStockOnly && !p.hasAvailableVariant) {
+        return false
+      }
+
       if (query) {
         const en = (p.name_en || '').toLowerCase()
         const ta = (p.name_ta || '').toLowerCase()
         const descEn = (p.description_en || '').toLowerCase()
         const descTa = (p.description_ta || '').toLowerCase()
+        const brand = (p.brand || '').toLowerCase()
+        const variantMatch = (p.variants || []).some(
+          (v) =>
+            (v.variant_name_en || '').toLowerCase().includes(query) ||
+            (v.variant_name_ta || '').toLowerCase().includes(query)
+        )
         if (
           !en.includes(query) &&
           !ta.includes(query) &&
           !descEn.includes(query) &&
-          !descTa.includes(query)
+          !descTa.includes(query) &&
+          !brand.includes(query) &&
+          !variantMatch
         ) {
           return false
         }
@@ -95,12 +108,16 @@ export default function Shop({ fixedCategorySlug = null }) {
       list = [...list].sort((a, b) =>
         (a.name_en || '').localeCompare(b.name_en || '')
       )
+    } else if (sortBy === 'newest') {
+      list = [...list].sort(
+        (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      )
     } else {
       list = [...list].sort((a, b) => Number(b.is_featured) - Number(a.is_featured))
     }
 
     return list
-  }, [products, selectedCategory, searchQuery, sortBy])
+  }, [products, selectedCategory, searchQuery, sortBy, inStockOnly])
 
   const activeCategoryObj = categories.find(
     (c) => c.slug?.toLowerCase() === selectedCategory.toLowerCase()
@@ -120,6 +137,7 @@ export default function Shop({ fixedCategorySlug = null }) {
     setSearchQuery('')
     if (!fixedCategorySlug) setSelectedCategory('all')
     setSortBy('featured')
+    setInStockOnly(false)
     setSearchParams({})
   }
 
@@ -178,11 +196,30 @@ export default function Shop({ fixedCategorySlug = null }) {
               className="input-field md:max-w-[220px]"
             >
               <option value="featured">{t.shop.sortFeatured}</option>
+              <option value="newest">Newest First</option>
               <option value="price_asc">{t.shop.sortPriceAsc}</option>
               <option value="price_desc">{t.shop.sortPriceDesc}</option>
               <option value="name_asc">{t.shop.sortNameAsc}</option>
             </select>
           </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-sandal pt-3 text-xs text-muted-brown">
+          <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-charcoal">
+            <input
+              type="checkbox"
+              checked={inStockOnly}
+              onChange={(e) => setInStockOnly(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-sandal-dark text-orange focus:ring-orange"
+            />
+            <span>In Stock Only</span>
+          </label>
+          {!loading && (
+            <span>
+              Showing <strong className="text-charcoal">{filteredProducts.length}</strong>{' '}
+              {filteredProducts.length === 1 ? 'product' : 'products'}
+            </span>
+          )}
         </div>
       </div>
 
@@ -207,7 +244,7 @@ export default function Shop({ fixedCategorySlug = null }) {
           title={t.shop.noProductsTitle}
           description={t.shop.noProductsDesc}
           action={
-            (searchQuery || (!fixedCategorySlug && selectedCategory !== 'all')) && (
+            (searchQuery || inStockOnly || (!fixedCategorySlug && selectedCategory !== 'all')) && (
               <button
                 type="button"
                 onClick={handleClearFilters}
