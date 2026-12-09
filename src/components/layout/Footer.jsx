@@ -56,7 +56,7 @@ export function Footer() {
             </ul>
           </div>
 
-          {/* Categories */}
+          {/* Categories 
           <div>
             <h3 className="text-sm font-bold uppercase tracking-wider text-charcoal">
               {t.footer.categories}
@@ -71,6 +71,26 @@ export function Footer() {
                 <Link to="/category/pooja-items" className="hover:text-orange">
                   {t.home.poojaItemsTitle}
                 </Link>
+              </li>
+            </ul>
+          </div>
+          */}
+          <div>
+            <h3 className="text-sm font-bold uppercase tracking-wider text-charcoal">
+              Contact Us
+            </h3>
+            <ul className="mt-3 space-y-3 text-sm text-muted-brown">
+              <li>
+                <p className="font-semibold text-charcoal">Phone</p>
+                <a href="tel:+919171838339" className="hover:text-orange">
+                  +91 91718 38339
+                </a>
+              </li>
+              <li>
+                <p className="font-semibold text-charcoal">Email</p>
+                <a href="mailto:srhomecare96@gmail.com" className="break-all hover:text-orange">
+                  srhomecare96@gmail.com
+                </a>
               </li>
             </ul>
           </div>
